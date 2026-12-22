@@ -1,0 +1,166 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>윈터</title>
+<style>
+body{margin:0;background:#0b1220;color:#eef;font:17px/1.5 system-ui,sans-serif;padding:14px;max-width:560px;margin:auto}
+section{background:#16213a;border-radius:14px;padding:14px;margin-bottom:12px}
+h1{font-size:22px}h2{font-size:17px;margin:0 0 8px}
+label{display:block;margin-top:8px;font-size:14px;color:#9fb}
+input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #345;background:#0b1220;color:#fff;font-size:18px}
+button{width:100%;padding:14px;margin-top:10px;border:0;border-radius:10px;background:#2fd08a;color:#042;font-weight:700;font-size:17px}
+button.sub{background:#2a3858;color:#eef;width:auto;padding:4px 10px;margin:0;font-size:13px}
+.big{font-size:28px;font-weight:800;color:#2fd08a}
+.row{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #2a3858;padding:8px 0;font-size:14px}
+#mic{padding:22px}.me,.ai{padding:10px 12px;border-radius:12px;margin:8px 0;white-space:pre-wrap;background:#0b1220}.me{background:#2a3858}a.act,button.act{display:block;width:100%;box-sizing:border-box;padding:14px;margin-top:8px;border-radius:12px;background:#ffc857;color:#220;font-weight:700;text-align:center;text-decoration:none}
+.warn{color:#ffc857;font-size:14px}#ans{white-space:pre-wrap}
+</style></head><body>
+<h1>윈터 ❄️ 겨울</h1>
+<p class="warn">운전 중에는 보지 마세요. 세워두고 입력하세요.</p>
+<section><h2>윈터에게 말하기</h2><div id="log"></div>
+<button id="mic">🎙️ 말하기</button><button id="wake">👂 "겨울아" 부르기 켜기</button><input id="q" placeholder="또는 글로 입력"><button id="ask">보내기</button>
+<details><summary>설정</summary><label>API 키 (이 폰에만 저장)</label><input id="key" type="password" autocomplete="off">
+<label>모델 이름</label><input id="model"><button id="saveKey">설정 저장</button></details>
+<p class="warn">대화와 배달 숫자 요약이 구글로 전송돼요. 메모 목록은 보내지 않지만, 말로 적는 메모는 그 말이 전송돼요. 계좌·주민번호·비밀번호는 말하지 마세요.</p></section>
+<section><h2>배달 메모</h2><input id="memo" placeholder="예: 엔진오일 교환 1/10, ○○아파트는 후문"><button id="addMemo">메모 저장</button><div id="memos"></div></section>
+<section><h2>지금 상황</h2><div id="sum"></div></section>
+<section><h2>오늘 기록</h2>
+<label>날짜 (새벽 6시에 바뀜)</label><input id="date" type="date">
+<label>일한 시간</label><input id="hours" type="number" inputmode="decimal">
+<label>배달 건수</label><input id="count" type="number" inputmode="numeric">
+<label>입금액 (원)</label><input id="income" type="number" inputmode="numeric">
+<label>기름값 (원)</label><input id="fuel" type="number" inputmode="numeric">
+<label>밥·커피 (원)</label><input id="food" type="number" inputmode="numeric">
+<label>렌트비 (원)</label><input id="rent" type="number" inputmode="numeric" value="18000">
+<button id="save">저장</button></section>
+<section><h2>기록</h2><div id="list"></div></section>
+<section><h2>목표</h2>
+<label>모을 금액 (원)</label><input id="goal" type="number" inputmode="numeric">
+<label>마감일</label><input id="due" type="date">
+<label>프로모션 등 다른 입금 (원)</label><input id="extra" type="number" inputmode="numeric">
+<button id="saveGoal">목표 저장</button></section>
+<script>
+const $=id=>document.getElementById(id), num=id=>Number($(id).value)||0, won=n=>Math.round(n).toLocaleString('ko-KR')+'원';
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>ymd(new Date(Date.now()-6*3600e3));
+let logs=load('logs',[]), goal=load('goal',{goal:0,due:'',extra:0});
+const net=r=>r.income-r.fuel-r.food-r.rent;
+function summary(){
+  const total=logs.reduce((a,r)=>a+net(r),0)+goal.extra, left=Math.max(0,goal.goal-total);
+  const sum=k=>logs.reduce((a,r)=>a+r[k],0), n=sum('count'), h=sum('hours');
+  const per=n?sum('income')/n:3470, rate=h?n/h:0;
+  const days=goal.due?Math.round((new Date(goal.due)-new Date(today()))/864e5)+(logs.some(r=>r.date===today())?0:1):0;
+  let need=0;
+  if(left&&days>0){
+    const last=logs[logs.length-1]||{rent:num('rent'),food:7000};
+    const fuelRatio=sum('income')?sum('fuel')/sum('income'):0.067;
+    need=Math.ceil((left/days+last.rent+last.food)/(1-Math.min(fuelRatio,0.5))/per);
+  }
+  return {total,left,per,rate,days,need};
+}
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function render(){
+  const s=summary(), box=$('sum'); box.textContent='';
+  box.append(el('div','모은 돈 '+won(s.total),'big'));
+  if(!goal.goal||!goal.due){box.append(el('div','아래에서 목표 금액과 마감일을 넣어주세요.'));}
+  else if(!s.left){box.append(el('div','목표를 채웠어요 🎉'));}
+  else if(s.days<=0){box.append(el('div','마감이 지났어요. 남은 금액 '+won(s.left)));}
+  else{
+    box.append(el('div','남은 금액 '+won(s.left)+' · 남은 날 '+s.days+'일'));
+    const h=s.need/(s.rate||4.5);
+    box.append(el('div','하루 '+s.need+'건 (약 '+h.toFixed(1)+'시간)'));
+    if(h>12)box.append(el('div','⚠ 하루 12시간을 넘어요. 더 타지 말고 금액이나 날짜를 상대와 상의하세요.','warn'));
+  }
+  box.append(el('div','건당 '+won(s.per)+(s.rate?' · 시간당 '+s.rate.toFixed(1)+'건':'')));
+  const list=$('list'); list.textContent='';
+  [...logs].reverse().forEach(r=>{
+    const row=el('div','','row');
+    row.append(el('span',r.date.slice(5)+' · '+r.hours+'시간 · '+r.count+'건 · 남은 돈 '+won(net(r))));
+    const b=el('button','삭제','sub');
+    b.onclick=()=>{if(confirm(r.date+' 기록을 지울까요?')){logs=logs.filter(x=>x!==r);put('logs',logs);render()}};
+    row.append(b); list.append(row);
+  });
+}
+$('date').value=today();
+for(const k of ['goal','due','extra'])$(k).value=goal[k]||'';
+$('key').value=load('key','');$('model').value=load('model','gemini-flash-lite-latest');
+$('save').onclick=()=>{
+  if(!$('date').value||!num('count'))return alert('날짜와 건수를 넣어주세요.');
+  const r={date:$('date').value};for(const k of ['hours','count','income','fuel','food','rent'])r[k]=num(k);
+  if(logs.some(x=>x.date===r.date)&&!confirm('같은 날짜 기록을 바꿀까요?'))return;
+  logs=logs.filter(x=>x.date!==r.date).concat(r).sort((a,b)=>a.date.localeCompare(b.date));put('logs',logs);
+  for(const k of ['hours','count','income','fuel','food'])$(k).value='';render();
+};
+$('saveGoal').onclick=()=>{goal={goal:num('goal'),due:$('due').value,extra:num('extra')};put('goal',goal);render()};
+$('saveKey').onclick=()=>{put('key',$('key').value.trim());put('model',$('model').value.trim());alert('저장했어요')};
+function context(){const s=summary();return {오늘:today(),목표:goal,모은돈:s.total,남은금액:s.left,남은날:s.days,하루필요건수:s.need,건당:Math.round(s.per),시간당:s.rate,최근기록:logs.slice(-7)}}
+let memos=load('memos',[]);
+function renderMemos(){const box=$('memos');box.textContent='';[...memos].reverse().forEach(m=>{const row=el('div','','row');row.append(el('span',m.date.slice(5)+' · '+m.text));const b=el('button','삭제','sub');b.onclick=()=>{if(confirm('메모를 지울까요?')){memos=memos.filter(x=>x!==m);put('memos',memos);renderMemos()}};row.append(b);box.append(row)})}
+function addMemo(t){t=t.trim();if(!t)return;memos.push({date:today(),text:t});put('memos',memos);renderMemos()}
+function actionButton(label,fn){const b=el('button',label,'act');b.onclick=()=>fn(b);$('log').append(b);b.scrollIntoView()}
+const history=[];
+function say(who,text){const d=document.createElement('div');d.className=who;d.textContent=text;$('log').append(d);d.scrollIntoView();return d}
+function speak(t){if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';speaking=true;rec?.abort();u.onend=u.onerror=()=>{speaking=false;listen()};speechSynthesis.speak(u)}}
+const digits=s=>String(s||'').replace(/[^0-9+]/g,'');
+function linkFor(a){
+  const v=encodeURIComponent(a.value||''), body=encodeURIComponent(a.body||'');
+  if(a.type==='call')return ['📞 전화 걸기 '+digits(a.value),'tel:'+digits(a.value)];
+  if(a.type==='sms')return ['✉️ 문자 화면 열기 '+digits(a.value),'sms:'+digits(a.value)+'?body='+body];
+  if(a.type==='map')return ['🗺️ 지도에서 찾기: '+a.value,'https://www.google.com/maps/search/?api=1&query='+v];
+  if(a.type==='search')return ['🔎 검색: '+a.value,'https://www.google.com/search?q='+v];
+  if(a.type==='youtube')return ['▶️ 유튜브: '+a.value,'https://www.youtube.com/results?search_query='+v];
+  return null;
+}
+async function run(text){
+  text=text.trim();if(!text)return;say('me',text);$('q').value='';
+  const key=load('key','');if(!key)return say('ai','설정에서 API 키를 먼저 저장하세요.');
+  const wait=say('ai','생각 중…');
+  history.push({role:'user',parts:[{text}]});
+  const sys='너는 배달 기사의 폰 비서다. 네 이름은 윈터이고 겨울이라고도 불린다. 두 이름 모두 너를 부르는 말이다. 한국어 존댓말로 짧게 답한다. 반드시 JSON {"reply":"말할 내용","action":{"type":"none|call|sms|map|search|youtube|record|memo","value":"전화번호 또는 검색어","body":"문자 내용","record":{"hours":0,"count":0,"income":0,"fuel":0,"food":0}}} 형식으로만 답한다. 너는 직접 실행하지 못하고 버튼만 준비한다. 사용자가 말하지 않은 전화번호는 만들지 말고 비워 둔다. 모르면 모른다고 한다. 배달 실적을 말하면 type=record로 숫자를 원 단위로 채우고(말하지 않은 항목은 빼기), 기억해 달라는 말은 type=memo, value에 내용을 넣는다. 하루 12시간 넘는 운전은 권하지 않는다. 배달 현황: '+JSON.stringify(context());
+  try{
+    const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(load('model','gemini-flash-lite-latest'))+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},generationConfig:{responseMimeType:'application/json'},contents:history.slice(-11)})});
+    const j=await res.json();
+    if(!res.ok)throw new Error(res.status===429?'무료 한도를 넘었어요. 잠시 뒤에 해주세요.':(j.error?.message||res.status));
+    const raw=j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'';
+    let out;try{out=JSON.parse(raw)}catch{out={reply:raw||'답이 비어 있어요.'}}
+    history.push({role:'model',parts:[{text:raw||'{}'}]});
+    wait.textContent=out.reply||'';speak(wait.textContent);
+    const act=out.action||{};
+    if(act.type==='record')actionButton('📝 기록 칸에 채우기',()=>{for(const [k,v] of Object.entries(act.record||{}))if(['hours','count','income','fuel','food'].includes(k))$(k).value=v;$('date').scrollIntoView()});
+    if(act.type==='memo'&&act.value)actionButton('📌 메모 저장: '+act.value,b=>{addMemo(act.value);b.disabled=true});
+    const l=linkFor(act);
+    if(l){const a=document.createElement('a');a.className='act';a.textContent=l[0];a.href=l[1];if(l[1].startsWith('http')){a.target='_blank';a.rel='noopener'}$('log').append(a);a.scrollIntoView()}
+  }catch(e){history.pop();wait.textContent='실패: '+e.message}
+}
+$('addMemo').onclick=()=>{addMemo($('memo').value);$('memo').value=''};
+$('ask').onclick=()=>run($('q').value);
+$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)run($('q').value)};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let awake=false, speaking=false, rec=null, called=0;
+function listen(){
+  if(!awake||speaking||rec||document.hidden)return;
+  rec=new SR();rec.lang='ko-KR';
+  rec.onresult=e=>heard(e.results[0][0].transcript);
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){setAwake(false);say('ai','마이크 권한을 허용해 주세요.')}};
+  rec.onend=()=>{rec=null;setTimeout(listen,400)};
+  try{rec.start()}catch{rec=null}
+}
+function heard(t){
+  const m=t.trim().match(/^(겨울|윈터)(아|야|씨)?(?=$|[\s,.!?])[\s,.!?]*/);
+  if(m){const rest=t.trim().slice(m[0].length);if(rest){called=0;run(rest)}else{called=Date.now();say('ai','네, 말씀하세요.');speak('네')}}
+  else if(Date.now()-called<10000){called=0;run(t)}
+}
+function setAwake(on){awake=on;$('wake').textContent=on?'👂 듣는 중 · 끄려면 누르기':'👂 "겨울아" 부르기 켜기';if(on)listen();else rec?.abort()}
+$('wake').onclick=()=>{if(!SR)return say('ai','이 브라우저는 음성 인식을 지원하지 않아요.');setAwake(!awake)};
+document.addEventListener('visibilitychange',()=>document.hidden?rec?.abort():listen());
+$('mic').onclick=()=>{
+  if(!SR)return say('ai','이 브라우저는 음성 인식을 지원하지 않아요. 키보드 마이크를 써주세요.');
+  if(awake)setAwake(false);
+  const r=new SR();r.lang='ko-KR';$('mic').textContent='👂 듣는 중…';
+  r.onresult=e=>run(e.results[0][0].transcript);
+  r.onerror=e=>say('ai','마이크 오류: '+e.error);
+  r.onend=()=>$('mic').textContent='🎙️ 말하기';r.start();
+};
+renderMemos();
+render();
+</script></body></html>
